@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.assistant.domain.models import CellarSummary, ContextSummary, InventoryContext, InventoryTotals, SpaceSummary
 from app.wine_cellar.infrastructure.database.models.wine_cellar_orm import WineCellarORM as Cellar
 from app.wine_cellar.infrastructure.database.models.wine_inventory_item_orm import WineInventoryItemORM as Item
+from app.analytics.applications.analytics_service import AnalyticsService
 
 
 MAX_ITEMS = 40
@@ -62,4 +63,5 @@ class SQLInventoryContextReader:
             used += size
         summary = ContextSummary(space=space, cellar=cellar, space_totals=space_totals, scope_totals=scope_totals,
                                  items_considered=len(items), truncated=len(items) < scope_totals.items)
-        return InventoryContext(summary=summary, items=items)
+        analytics = await AnalyticsService(self.session).summary(space.id, cellar.id if cellar else None, for_llm=True)
+        return InventoryContext(summary=summary, items=items, analytics=analytics.model_dump(mode="json"))

@@ -21,6 +21,7 @@ class IntegrationOutboxRepository:
         payload: dict[str, Any],
         aggregate_type: str | None = None,
         aggregate_id: str | None = None,
+        auto_commit: bool = True,
     ) -> UUID:
         orm = IntegrationOutboxORM(
             topic=topic,
@@ -35,7 +36,8 @@ class IntegrationOutboxRepository:
         )
         merged = await self._session.merge(orm)
         await self._session.flush()
-        await self._session.commit()
+        if auto_commit:
+            await self._session.commit()
         return merged.id
 
     async def fetch_pending(self, limit: int = 20) -> list[IntegrationOutboxORM]:

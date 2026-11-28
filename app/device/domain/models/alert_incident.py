@@ -14,6 +14,7 @@ class AlertIncident(BaseModel):
     device: Device
     assignment_id: Optional[UUID] = None
     space_id: Optional[UUID] = None
+    cellar_id: Optional[UUID] = None
     metric: AlertMetricType
     threshold_metric: MetricThreshold
     threshold_value: Decimal

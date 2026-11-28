@@ -98,10 +98,11 @@ class AlertIncidentRepository:
         result = await self._session.execute(stmt)
         return [orm.to_domain() for orm in result.scalars().all()]
 
-    async def save(self, incident: AlertIncident) -> AlertIncident:
+    async def save(self, incident: AlertIncident, *, auto_commit: bool = True) -> AlertIncident:
         orm = await self._session.merge(AlertIncidentORM.from_domain(incident))
         await self._session.flush()
-        await self._session.commit()
+        if auto_commit:
+            await self._session.commit()
         stmt = (
             select(AlertIncidentORM)
             .where(AlertIncidentORM.id == orm.id)

@@ -308,6 +308,12 @@ def get_assistant_provider():
     return DeepSeekAssistantClient()
 
 
+def get_analytics_service(db: AsyncSession = Depends(get_db)):
+    from .analytics.applications.analytics_service import AnalyticsService
+
+    return AnalyticsService(db)
+
+
 def get_assistant_chat_service(db: AsyncSession = Depends(get_db), provider=Depends(get_assistant_provider)):
     from .assistant.applications.chat_service import AssistantChatService
     from .assistant.infrastructure.inventory_context_reader import SQLInventoryContextReader

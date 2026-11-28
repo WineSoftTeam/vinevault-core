@@ -25,6 +25,7 @@ class AlertIncidentORM(Base):
     device_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("devices.id"), nullable=False, index=True)
     assignment_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     space_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    cellar_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
     metric: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     threshold_metric: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     threshold_value: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
@@ -47,6 +48,7 @@ class AlertIncidentORM(Base):
             device=self.device.to_domain(),
             assignment_id=self.assignment_id,
             space_id=self.space_id,
+            cellar_id=self.cellar_id,
             metric=AlertMetricType(self.metric),
             threshold_metric=MetricThreshold(self.threshold_metric),
             threshold_value=Decimal(str(self.threshold_value)),
@@ -66,6 +68,7 @@ class AlertIncidentORM(Base):
             device_id=incident.device.id,
             assignment_id=incident.assignment_id,
             space_id=incident.space_id,
+            cellar_id=incident.cellar_id,
             metric=incident.metric.value,
             threshold_metric=incident.threshold_metric.value,
             threshold_value=incident.threshold_value,

@@ -190,6 +190,8 @@ Las pruebas crean y eliminan un esquema temporal único por caso; no usan las ta
 
 ## Exportación de inventario
 
+Analítica SQL, histórico ambiental por eventos/deadband/heartbeat, contexto ampliado para el asistente DeepSeek y CSV: [docs/analytics.md](docs/analytics.md). Requiere migración Alembic `20261128_environment_analytics` antes del arranque contra bases existentes.
+
 Para descargar el inventario completo del espacio o una cava en Excel/PDF: `GET /api/v1/inventory/export?space_id=<uuid>&cellar_id=<uuid>&format=xlsx|pdf`. Plantilla e importación legacy se conservan; detalles: [docs/inventory-exports.md](docs/inventory-exports.md).
 
 ## Planes y suscripciones

@@ -12,7 +12,9 @@ class DeviceTelemetryRecord(BaseModel):
     device: Device
     assignment_id: Optional[UUID] = None
     space_id: Optional[UUID] = None
+    cellar_id: Optional[UUID] = None
     source: str = Field(default="edge", min_length=1)
+    history_saved: bool = True
     payload: dict[str, Any] = Field(default_factory=dict)
     occurred_at: datetime
     created_at: Optional[datetime] = None

@@ -8,6 +8,7 @@ from app.device.applications.command_handlers import AlertIncidentServiceImpl
 from app.telemetry.domain.commands import RecordDeviceTelemetryCommand
 from app.telemetry.domain.models import DeviceTelemetryRecord
 from app.telemetry.infrastructure.database.repositories import TelemetryRepository
+from app.telemetry.domain.environment_policy import configured_thresholds, naive_utc
 
 
 class TelemetryCommandServiceImpl:
@@ -41,7 +42,9 @@ class TelemetryCommandServiceImpl:
             raise ValueError("Device not found")
 
         assignment = await self._assignment_repo.find_by_device_id(device.id, for_update=True)
-        occurred_at = command.occurred_at or datetime.utcnow()
+        if assignment is None:
+            await self._telemetry_repo.lock_device(device.id)
+        occurred_at = min(naive_utc(command.occurred_at or datetime.utcnow()), datetime.utcnow())
         record = DeviceTelemetryRecord(
             device=device,
             assignment_id=assignment.id if assignment else None,
@@ -53,12 +56,14 @@ class TelemetryCommandServiceImpl:
         if assignment is not None:
             assignment.record_activity(occurred_at)
             await self._assignment_repo.save(assignment, auto_commit=False)
-        saved = await self._telemetry_repo.save(record, auto_commit=False)
-        # Reading + last activity commit together, also on Kafka ingestion.
+        accepted, saved = await self._telemetry_repo.record_environment(
+            record, configured_thresholds(assignment.configuration if assignment else {}),
+        )
+        if accepted and self._alert_incident_service is not None:
+            await self._alert_incident_service.evaluate_telemetry(saved, assignment=assignment, auto_commit=False)
+        # Current snapshot, sampled history, presence, incidents and outbox commit together.
         await self._telemetry_repo.commit()
-        if self._alert_incident_service is not None:
-            await self._alert_incident_service.evaluate_telemetry(saved, assignment=assignment)
-        if publish_event and self._device_event_publisher is not None:
+        if accepted and publish_event and self._device_event_publisher is not None:
             await self._device_event_publisher.publish_device_telemetry_recorded(
                 saved,
                 occurred_at=occurred_at,
