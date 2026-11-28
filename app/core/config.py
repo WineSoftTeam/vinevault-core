@@ -2,7 +2,7 @@ from urllib.parse import quote_plus
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
 load_dotenv()
@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     DATABASE_PASSWORD: str = "postgres"
     DATABASE_SSL: bool = False
 
-    SECRET_KEY: str = "mi_clave_secreta_muy_segura"
+    # Empty by default so a secret is never silently used in a deployment.
+    SECRET_KEY: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -30,6 +31,13 @@ class Settings(BaseSettings):
     SQLALCHEMY_ECHO: bool = False
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
     KAFKA_CONSUMER_GROUP_ID: str = "vinevault-core"
+
+    # Optional development edge seeds. Production values must come from the
+    # deployment environment; no device credentials are kept in source code.
+    EDGE_DEVICE_1_NAME: str = "edge-lab-1"
+    EDGE_DEVICE_1_API_KEY: str = ""
+    EDGE_DEVICE_2_NAME: str = "edge-lab-2"
+    EDGE_DEVICE_2_API_KEY: str = ""
 
     BILLING_SERVICE_URL: str = "http://localhost:8001"
 
@@ -46,6 +54,26 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_MODEL: str = "deepseek-flash"
     DEEPSEEK_REQUEST_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0, le=60)
+
+    @model_validator(mode="after")
+    def validate_production_secret(self) -> "Settings":
+        if self.ENVIRONMENT.lower() in {"production", "staging"}:
+            insecure_values = {
+                "tu_clave_secreta_muy_segura_aqui",
+                "mi_clave_secreta_muy_segura",
+                "change-me",
+            }
+            if not self.SECRET_KEY or self.SECRET_KEY in insecure_values or len(self.SECRET_KEY) < 32:
+                raise ValueError("SECRET_KEY must be a unique value of at least 32 characters outside development")
+        return self
+
+    @property
+    def EDGE_DEVICE_SEEDS(self) -> tuple[dict[str, str], ...]:
+        configured = (
+            {"name": self.EDGE_DEVICE_1_NAME, "api_key": self.EDGE_DEVICE_1_API_KEY},
+            {"name": self.EDGE_DEVICE_2_NAME, "api_key": self.EDGE_DEVICE_2_API_KEY},
+        )
+        return tuple(seed for seed in configured if seed["name"].strip() and seed["api_key"].strip())
 
     @property
     def ASYNC_DATABASE_URL(self) -> str:

@@ -1,0 +1,36 @@
+name: Post-deploy smoke check
+
+on:
+  workflow_dispatch:
+    inputs:
+      backend_url:
+        description: "Public Render URL of VineVault Core"
+        required: true
+        type: string
+      frontend_url:
+        description: "Public Netlify URL (optional)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Check public endpoints
+        env:
+          BACKEND_URL: ${{ inputs.backend_url }}
+          FRONTEND_URL: ${{ inputs.frontend_url }}
+        run: |
+          if [[ -n "$FRONTEND_URL" ]]; then
+            python scripts/smoke_check.py --backend-url "$BACKEND_URL" --frontend-url "$FRONTEND_URL"
+          else
+            python scripts/smoke_check.py --backend-url "$BACKEND_URL"
+          fi

@@ -1,7 +1,10 @@
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI, Depends
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from .core.space_security import authorize_inventory_autocomplete, authorize_space_request
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -53,12 +56,6 @@ logging.getLogger("aiokafka.consumer").setLevel(logging.WARNING)
 logging.getLogger("aiokafka.producer").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
-EDGE_DEVICE_SEEDS = (
-    {"name": "edge-lab-1", "api_key": "edge-test-key-001"},
-    {"name": "edge-lab-2", "api_key": "edge-test-key-002"},
-)
-
-
 async def seed_fixed_factory_devices(
     device_event_publisher: KafkaDeviceEventPublisher | None = None,
 ) -> None:
@@ -91,16 +88,21 @@ async def seed_factory_devices(
 
 async def seed_edge_devices() -> None:
     """Seed two deterministic edge credentials for development and tests."""
+    edge_device_seeds = settings.EDGE_DEVICE_SEEDS
+    if not edge_device_seeds:
+        logger.info("No edge device seed credentials configured; skipping edge seed")
+        return
+
     async with AsyncSessionLocal() as session:
         edge_repo = EdgeDeviceRepository(session)
-        desired_names = {seed["name"] for seed in EDGE_DEVICE_SEEDS}
+        desired_names = {seed["name"] for seed in edge_device_seeds}
         existing_edge_devices = await edge_repo.find_all()
 
         for existing in existing_edge_devices:
             if existing.name not in desired_names:
                 await edge_repo.delete(existing)
 
-        for seed in EDGE_DEVICE_SEEDS:
+        for seed in edge_device_seeds:
             existing = await edge_repo.find_by_name(seed["name"])
             if existing is None:
                 await edge_repo.save(
@@ -205,5 +207,34 @@ async def root():
         "version": settings.SERVICE_VERSION,
         "environment": settings.ENVIRONMENT,
         "docs": "/docs",
-        "health": "/api/v1/iam/health",
+        "health": "/health",
     }
+
+
+@app.get("/health", tags=["Operations"], summary="Health check del servicio")
+async def health_check():
+    """Return dependency health without exposing credentials or provider details."""
+    database_status = "ok"
+    try:
+        async with asyncio.timeout(3):
+            async with AsyncSessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+    except Exception as exc:  # A health endpoint must not leak connection details.
+        database_status = "error"
+        logger.warning("Health database check failed: %s", exc.__class__.__name__)
+
+    payload = {
+        "status": "ok" if database_status == "ok" else "degraded",
+        "service": settings.SERVICE_NAME,
+        "version": settings.SERVICE_VERSION,
+        "checks": {
+            "database": database_status,
+            "ai": {
+                "deepseek_configured": bool(settings.DEEPSEEK_API_KEY),
+                "gemini_configured": bool(settings.GEMINI_API_KEY),
+            },
+        },
+    }
+    if database_status != "ok":
+        return JSONResponse(status_code=503, content=payload)
+    return payload
