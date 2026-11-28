@@ -12,7 +12,9 @@
 
 ## Verification
 
-- Use unittest: `python -B -m unittest discover -s tests -v`. Set `TEST_DATABASE_URL` to an explicit `postgresql+asyncpg://` URL; DB cases otherwise **skip**. They create/drop unique temporary schemas and require schema-creation privileges, not an empty public schema. No CI or lint/typecheck configuration is present.
+- Pytest/CI: install `requirements-dev.txt`, set explicit `TEST_DATABASE_URL`, run `python -B -m pytest --require-database`. Root conftest disables production DB/provider defaults before imports. New `tests/integration/` flows use per-test PostgreSQL schemas, real JWT/Edge guards, no lifespan, and blocked live httpx transports; DeepSeek uses MockTransport. See `docs/testing.md`. Existing unittest commands remain supported.
+
+- Legacy unittest: `python -B -m unittest discover -s tests -v`. Set `TEST_DATABASE_URL` to an explicit `postgresql+asyncpg://` URL; DB cases otherwise **skip**. They create/drop unique temporary schemas and require schema-creation privileges, not an empty public schema. CI uses pytest; no lint/typecheck configuration is present.
 - Focus quota concurrency: `python -B -m unittest discover -s tests -p test_resource_quotas.py -k concurrent -v`. AI-only checks: `python -B -m unittest discover -s tests -p test_inventory_intelligence.py -v`; no running DB/key is needed and Google is mocked.
 - `PostgresAPITestCase` in `tests/test_personal_context.py` grants **10 extra spaces and cavas** in fixtures. Override both allowances to `0` for default-quota tests, as `ResourceQuotaTests` does; do not mistake fixture capacity for product defaults.
 - API contracts are in `/openapi.json` and `/docs`. IAM login uses form fields `username` and `password`, not JSON. `/api/v1/iam/health` does not verify Kafka delivery.

@@ -30,6 +30,7 @@ env/
 .coverage
 coverage.xml
 htmlcov/
+test-results/
 
 # Type check / lint caches
 .mypy_cache/

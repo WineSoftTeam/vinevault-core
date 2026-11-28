@@ -2,6 +2,10 @@
 
 Backend de Vinevault con FastAPI y PostgreSQL. Esta guía ejecuta la infraestructura en Docker Desktop y el backend directamente en tu equipo.
 
+## Tests y CI
+
+Con dependencias de `requirements-dev.txt` y `TEST_DATABASE_URL` apuntando a PostgreSQL de pruebas: `python -B -m pytest --require-database`. Incluye flujos API aislados, mocks HTTP de DeepSeek y tests existentes. Preparación, fixtures y cobertura: [docs/testing.md](docs/testing.md). CI ejecuta este mismo check con PostgreSQL 15.
+
 ## Requisitos
 
 - Python 3.11 y `pip`.
