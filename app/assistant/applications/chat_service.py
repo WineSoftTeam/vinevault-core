@@ -18,6 +18,15 @@ SYSTEM_PROMPT = (
     "No mezcles totales de espacio con totales de cava. Las ventanas son las registradas, no garantías "
     "de conservación. Puedes sugerir maridajes orientativos de vinos presentes, sin inventar notas "
     "personales del usuario. Si no hay datos suficientes, dilo y pide una aclaración."
+    " El resumen analytics contiene los cálculos verificables: usa exclusivamente sus números; "
+    "no recalcules ni inventes cantidades, precios, porcentajes, lecturas o indicadores. "
+    "Antes de concluir declara explícitamente precios faltantes, referencias sin salidas registradas, "
+    "lecturas ausentes/desactualizadas y listas truncadas cuando el contexto lo indique. "
+    "Los promedios ambientales son de puntos guardados por eventos/deadband/heartbeat, no temporales: "
+    "no deduzcas duración de incidentes ni conservación continua. La moneda es desconocida si es null. "
+    "Adapta la respuesta al dueño/coleccionista: conservación térmica, rotación y organización. "
+    "Está prohibido incluir publicidad, promociones, descuentos o venta cruzada externa. "
+    "Reposición es una heurística de salidas registradas, no una predicción de demanda; roturas no son ventas."
 )
 
 
@@ -36,7 +45,7 @@ class AssistantChatService:
             if mode == AssistantMode.CHAT else
             "Modo SOMMELIER_ANALYSIS: genera un diagnóstico breve y acciones priorizadas del ámbito "
             "seleccionado. COLLECTOR: consumo, organización y diversidad; BUSINESS: disponibilidad, "
-            "costes/precios registrados y oportunidades operativas. No inventes demanda, rotación "
+            "conservación, organización y reposición prudente con costes/precios registrados. No inventes demanda, rotación "
             "ni margen neto sin movimientos, gastos y moneda. Si falta evidencia, pide esos datos. "
             "Usa el mensaje como enfoque adicional del análisis."
         )

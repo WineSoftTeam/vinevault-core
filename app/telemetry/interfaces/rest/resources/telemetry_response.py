@@ -13,6 +13,7 @@ class TelemetryRecordResponse(BaseModel):
     assignment_id: Optional[UUID] = None
     space_id: Optional[UUID] = None
     source: str
+    history_saved: bool = True
     payload: dict[str, Any]
     occurred_at: datetime
     created_at: Optional[datetime] = None
@@ -26,6 +27,7 @@ class TelemetryRecordResponse(BaseModel):
             assignment_id=record.assignment_id,
             space_id=record.space_id,
             source=record.source,
+            history_saved=record.history_saved,
             payload=record.payload,
             occurred_at=record.occurred_at,
             created_at=record.created_at,

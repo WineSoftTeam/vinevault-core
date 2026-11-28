@@ -21,6 +21,8 @@ Este documento resume lo que el `edge` espera recibir y enviar por Kafka para qu
 
 ## Reglas de interoperabilidad
 
+- La ingesta ambiental Core actualiza un snapshot por comunicación y solo persiste puntos históricos por cruce/deadband/heartbeat. El formato Kafka existente no cambia; los eventos representan lecturas aceptadas, no exclusivamente filas históricas. La ingesta REST agrega `history_saved` y conserva los campos anteriores. Con `history_saved=false`, el ID de respuesta no debe usarse como referencia a una fila histórica. La resincronización de dispositivos no es una resincronización del histórico ambiental.
+
 - Las alertas se evalúan por asignación/espacio aun sin cava. La nueva consulta REST `GET /api/v1/alerts?space_id={UUID}` enriquece la asociación actual de cava y localiza mensajes sin alterar el payload del topic de alertas; los consumidores Edge no requieren cambios.
 
 - `PUT /api/v1/devices/{id}/cellar` cambia o elimina únicamente la asociación de cava en Core. No desasigna el sensor de su espacio ni cambia API keys, estado operativo o payloads de provisioning/comandos. No se requieren cambios en el publicador/consumidor Edge por el selector rápido del frontend.

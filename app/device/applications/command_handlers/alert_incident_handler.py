@@ -51,6 +51,7 @@ class AlertIncidentServiceImpl:
         record: DeviceTelemetryRecord,
         *,
         assignment: DeviceAssignment | None = None,
+        auto_commit: bool = True,
     ) -> list[AlertIncident]:
         assignment = assignment or await self._assignment_repo.find_by_device_id(record.device.id)
         if assignment is None:
@@ -85,8 +86,8 @@ class AlertIncidentServiceImpl:
                         status=AlertStatus.ACTIVE,
                         occurred_at=record.occurred_at,
                     )
-                    saved = await self._alert_incident_repo.save(incident)
-                    await self._publish_alert_event(saved)
+                    saved = await self._alert_incident_repo.save(incident, auto_commit=auto_commit)
+                    await self._publish_alert_event(saved, auto_commit=auto_commit)
                     changes.append(saved)
                 else:
                     updated = active_incident.model_copy(
@@ -96,7 +97,7 @@ class AlertIncidentServiceImpl:
                             "updated_at": datetime.utcnow(),
                         }
                     )
-                    saved = await self._alert_incident_repo.save(updated)
+                    saved = await self._alert_incident_repo.save(updated, auto_commit=auto_commit)
                     changes.append(saved)
                 continue
 
@@ -110,8 +111,8 @@ class AlertIncidentServiceImpl:
                         "updated_at": datetime.utcnow(),
                     }
                 )
-                saved = await self._alert_incident_repo.save(resolved)
-                await self._publish_alert_event(saved)
+                saved = await self._alert_incident_repo.save(resolved, auto_commit=auto_commit)
+                await self._publish_alert_event(saved, auto_commit=auto_commit)
                 changes.append(saved)
 
         return changes
@@ -131,6 +132,7 @@ class AlertIncidentServiceImpl:
             device=record.device,
             assignment_id=assignment.id,
             space_id=assignment.space_id,
+            cellar_id=record.cellar_id,
             metric=rule.alert_metric,
             threshold_metric=rule.threshold_metric,
             threshold_value=threshold_value,
@@ -140,7 +142,7 @@ class AlertIncidentServiceImpl:
             occurred_at=occurred_at,
         )
 
-    async def _publish_alert_event(self, incident: AlertIncident) -> None:
+    async def _publish_alert_event(self, incident: AlertIncident, *, auto_commit: bool = True) -> None:
         if self._outbox_repo is None:
             return
 
@@ -151,6 +153,7 @@ class AlertIncidentServiceImpl:
             aggregate_type="AlertIncident",
             aggregate_id=str(incident.id),
             payload=self._build_alert_payload(incident),
+            auto_commit=auto_commit,
         )
 
     @staticmethod
@@ -194,7 +197,8 @@ class AlertIncidentServiceImpl:
         if raw_value is None:
             return None
         try:
-            return Decimal(str(raw_value))
+            value = Decimal(str(raw_value))
+            return value if value.is_finite() else None
         except (InvalidOperation, TypeError, ValueError):
             return None
 

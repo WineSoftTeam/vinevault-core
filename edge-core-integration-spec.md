@@ -6,6 +6,8 @@ La base original venia de otro proyecto similar, pero aqui se ajusta a lo que re
 
 ## 1. Panorama general
 
+Histórico ambiental (2026-11-28): Core conserva la ingesta REST/Kafka y sus campos existentes, pero separa el snapshot vigente de los puntos históricos muestreados (cruces, deadband y heartbeat >6 h). La respuesta REST agrega `history_saved`; con `false`, el ID es un acuse y no una fila histórica. Los eventos aceptados siguen propagándose sin limitarse al muestreo. Edge no debe interpretar ausencia de puntos históricos nuevos como desconexión; la actividad y el snapshot se actualizan independientemente. Detalle: [docs/analytics.md](docs/analytics.md).
+
 Inventario de fábrica: el arranque Core normaliza los 50 seriales `SN-0001`..`SN-0050` a `VINE-A001`..`VINE-A050`, incluyendo `Sensor 0006`/`Sensor 0007`. Conserva IDs internos, claves válidas y asignaciones. Emite actualizaciones en `vinevault.provisioning.devices.changed` sin cambiar el esquema; Edge actualiza el hardware ID de la misma fila mediante upsert por `device_id`. Actualizar también los IDs configurados en firmware/simuladores. Si se perdió el evento por indisponibilidad del broker, solicitar resincronización completa mediante `vinevault.provisioning.devices.sync.requested`. No equivale a una prueba de entrega real Core/Kafka/Edge.
 
 `vinevault-core` hoy maneja cinco bloques principales:

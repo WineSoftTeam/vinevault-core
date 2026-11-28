@@ -1,2 +1,3 @@
 from .device_telemetry_orm import DeviceTelemetryORM
 
+from .environment_state_orm import EnvironmentStateORM

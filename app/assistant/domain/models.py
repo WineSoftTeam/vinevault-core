@@ -52,6 +52,7 @@ class InventoryContext(BaseModel):
     summary: ContextSummary
     # Bounded SQL projections, not ORM entities or a full inventory dump.
     items: list[dict]
+    analytics: dict | None = None
 
 
 class AssistantUnavailableError(Exception):
