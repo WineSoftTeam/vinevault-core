@@ -127,10 +127,10 @@ Pruebas aisladas: con `TEST_DATABASE_URL` explícita, ejecutar `python -B -m uni
 
 - Swagger y pruebas de endpoints: <http://localhost:8000/docs>
 - Información del servicio: <http://localhost:8000/>
-- Health básico: <http://localhost:8000/api/v1/iam/health>
+- Health operativo (incluye PostgreSQL): <http://localhost:8000/health>
 
 ```powershell
-Invoke-RestMethod http://localhost:8000/api/v1/iam/health
+Invoke-RestMethod http://localhost:8000/health
 ```
 
 Para probar rutas autenticadas, registra un usuario desde Swagger y usa el login de IAM. El login recibe `username` y `password` como formulario, no JSON. Los endpoints de usuario usan `Authorization: Bearer <jwt>`; los endpoints de edge usan `Authorization: Bearer <edge_api_key>`.
