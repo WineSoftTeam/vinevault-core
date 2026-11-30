@@ -219,11 +219,19 @@ async def health_check():
         "status": "ok" if database_status == "ok" else "degraded",
         "service": settings.SERVICE_NAME,
         "version": settings.SERVICE_VERSION,
+        "environment": settings.ENVIRONMENT,
+        "revision": settings.deployment_revision,
         "checks": {
             "database": database_status,
             "ai": {
-                "deepseek_configured": bool(settings.DEEPSEEK_API_KEY),
-                "gemini_configured": bool(settings.GEMINI_API_KEY),
+                "deepseek_configured": bool(settings.DEEPSEEK_API_KEY.strip()),
+                "gemini_configured": bool(settings.GEMINI_API_KEY.strip()),
+                "gemini": {
+                    "enabled": settings.GEMINI_ENABLED,
+                    "status": settings.gemini_configuration_status,
+                    "mode": "enabled" if settings.gemini_configuration_status == "configured" else "contingency",
+                    "provider_checked": False,
+                },
             },
         },
     }

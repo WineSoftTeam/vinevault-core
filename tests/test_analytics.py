@@ -85,6 +85,7 @@ class EnvironmentalSamplingTests(unittest.TestCase):
 
 
 class AnalyticsAPITests(PostgresAPITestCase):
+    schema_mutation_tests = frozenset({"test_migration_preserves_legacy_points_without_inventing_thresholds"})
     async def asyncSetUp(self):
         await super().asyncSetUp()
         app.dependency_overrides[get_current_edge_device] = lambda: EdgeDevice(name="Analytics test", api_key=ApiKey.generate())

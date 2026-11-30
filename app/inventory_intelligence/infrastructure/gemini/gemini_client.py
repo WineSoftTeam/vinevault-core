@@ -21,7 +21,7 @@ class GeminiClientImpl(GeminiService):
     """Lazy, request-scoped async streaming with a bounded retry before any output."""
 
     def _create_client(self) -> "Client":
-        if not settings.GEMINI_API_KEY:
+        if settings.gemini_configuration_status != "configured":
             raise AnalysisUnavailableError("not_configured", "El análisis con IA no está configurado.")
         try:
             from google import genai

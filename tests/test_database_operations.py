@@ -1,4 +1,5 @@
 """Reproduce the complete migration chain in disposable PostgreSQL schemas."""
+import asyncio
 import os
 from pathlib import Path
 import unittest
@@ -41,6 +42,9 @@ class SchemaCheckUnitTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "TEST_DATABASE_URL is required")
 class DatabaseMigrationOperationsTests(unittest.IsolatedAsyncioTestCase):
+    def _setupAsyncioRunner(self):
+        self._asyncioRunner = asyncio.Runner(debug=bool(os.getenv("PYTHONASYNCIODEBUG")))
+
     async def asyncSetUp(self):
         url = os.environ["TEST_DATABASE_URL"]
         self.schema = f"test_db_operations_{uuid4().hex}"

@@ -16,7 +16,7 @@ Guía de cambios, respaldo, recuperación y evidencia operativa. **No ejecutar c
 | Entorno | Destino y control |
 | --- | --- |
 | Desarrollo | PostgreSQL local; `.env` local no versionado. Compose test solo levanta PostgreSQL. |
-| Tests/CI | `TEST_DATABASE_URL` explícita con esquema temporal por caso; nunca producción. CI además usa una DB `vinevault_ci` efímera para migración desde cero. |
+| Tests/CI | `TEST_DATABASE_URL` explícita; esquema exclusivo por worker con reset entre casos API y esquemas nuevos para DDL; nunca producción. CI además usa una DB `vinevault_ci` efímera para migración desde cero. |
 | Producción | API en Render; confirmar proveedor y DB reales (Neon, Render PostgreSQL u otro) en su consola. No asumir que la base está alojada en Render porque la API lo esté. |
 | UI | Netlify, solo configuración pública `API_BASE_URL`; nunca credenciales DB/IA/JWT. |
 
@@ -24,7 +24,16 @@ Guía de cambios, respaldo, recuperación y evidencia operativa. **No ejecutar c
 
 En Render: revisar `ENVIRONMENT=production`, `DATABASE_URL`, `DATABASE_SSL`, `SECRET_KEY` única de al menos 32 caracteres, `CORS_ORIGINS` con el origen HTTPS real de Netlify, `SERVICE_VERSION` identificable, Kafka si aplica y claves IA/Edge necesarias. Secretos solo en los almacenes de entorno; no en commits, capturas, tarjetas, logs, comandos con URL completa ni artefactos CI. `.env.example` contiene nombres, no credenciales.
 
-En Netlify: `API_BASE_URL` de Core y build `npm run build`; publish `dist/vinevault-ui/browser`. El build genera el entorno: no editar manualmente `environment.generated.ts`.
+En Netlify: `API_BASE_URL` pública HTTPS de Core, comando configurado en el repo UI `npm run verify` (pruebas + build); publish `dist/vinevault-ui/browser`. El build genera el entorno: no editar manualmente `environment.generated.ts`. Ver también `DEVOPS.md` del repositorio UI; un cambio local no demuestra que esa configuración esté desplegada.
+
+### Render: entorno, Gemini y SHA tras el push
+
+1. Revisar por canal seguro `SECRET_KEY` fuerte antes de activar `ENVIRONMENT=production`. En **Environment** del servicio correcto definir `ENVIRONMENT=production`, `DATABASE_SSL=true`, el destino DB autorizado y CORS de Netlify. Las variables del proceso prevalecen sobre `.env`; el código normaliza espacios/mayúsculas y rechaza nombres de entorno desconocidos. No se fuerza production por detectar Render: staging también puede desplegarse allí.
+2. Gemini es opcional. Para habilitarlo: `GEMINI_ENABLED=true`, `GEMINI_API_KEY` nueva en el almacén de secretos y `GEMINI_MODEL` válido para la cuenta. Para exclusión deliberada: `GEMINI_ENABLED=false`; no añadir una clave ficticia. `GEMINI_ENABLED=true` sin clave deja modo contingencia y **no impide arrancar**. DeepSeek es independiente del análisis Gemini.
+3. Guardar, revisar rama de deploy y hacer deploy del commit aprobado tras su PR/CI. No activar un segundo migrador además del Dockerfile. Registrar SHA completo de `git rev-parse HEAD`, URL PR/CI y **deploy ID + SHA que muestra Render**, no solo la etiqueta `SERVICE_VERSION`.
+4. Render proporciona `RENDER_GIT_COMMIT`. `/health` publica `revision` solo cuando es un SHA válido de 40 caracteres; fuera de Render queda `null` salvo configuración explícita. No se obtiene el SHA ejecutando Git en el contenedor. Comparar `revision` con el SHA mostrado en el deploy (puede ser el merge commit y no el head previo de develop).
+5. Verificar `/` y `/health`: `environment=production`, `checks.database=ok` y `revision` esperada. En `checks.ai` se conservan los booleanos compatibles y se añade `gemini`: `enabled`, `status` (`configured`, `not_configured`, `disabled`), `mode` (`enabled`, `contingency`) y `provider_checked=false`. `configured` solo significa configuración presente: health no valida clave, cuota/modelo ni hace llamadas facturables. La ausencia de IA no cambia por sí sola el HTTP 200; una falla de DB sí da 503.
+6. Si Gemini entra en alcance del release, autorizar una prueba funcional con usuario sintético Pro y registrar solo código/latencia/reason, nunca prompts, claves o respuestas reales. Si no, aprobar explícitamente su exclusión/contingencia en la tarjeta. Adjuntar evidencia sanitizada y aprobación; no afirmar que el código local ya está en producción.
 
 ## 3. Esquema reproducible y cambios de BD
 
@@ -96,6 +105,22 @@ El código no puede certificar backups/PITR ni su disponibilidad en un plan grat
 - RPO máximo aprobado (pérdida de datos tolerable) y RTO objetivo (tiempo de recuperación), con propietario. No inventar valores contractuales: acordarlos y medirlos en un ensayo.
 - Evidencia de una restauración reciente en destino aislado y su duración; alertas ante fallo/antigüedad. Si el plan no incluye recuperación suficiente, acordar backup externo cifrado y/o cambio de plan **antes** de declarar listo producción.
 - Revisar si una rama/snapshot depende de la base origen y puede expirar al borrarla. Guardar al menos una copia recuperable fuera del servicio cuando lo exija el riesgo/retención acordada.
+
+### Neon: completar evidencia PITR/RPO sin restaurar producción
+
+El administrador debe completar esta ficha en la tarjeta del release (el código no accede a la consola ni presume prestaciones de un plan):
+
+| Dato requerido | Cómo obtenerlo / registrar |
+| --- | --- |
+| Proyecto, rama y base | En consola Neon seleccionar el proyecto y la rama que realmente utiliza Core; registrar IDs/nombres autorizados, no el DSN |
+| Plan y history window efectiva | Revisar **Backup & Restore / History window** del proyecto/rama; anotar ventana configurada y límite real del plan, hora de consulta UTC y responsable |
+| Punto más antiguo y más reciente recuperable | Inspeccionar selector de **Restore from history** / Time Travel Assist, sin confirmar ninguna operación; registrar timestamps UTC o referencia LSN protegida |
+| Backups/snapshots programados | Registrar si existen, frecuencia, último terminado, retención y referencia protegida; si no están habilitados/disponibles, indicarlo expresamente |
+| RPO observado y objetivo | Registrar instante del incidente/ensayo y último punto recuperable validado: diferencia = ventana de pérdida potencial; acordar máximo tolerable. La duración de history window **no es** el RPO |
+| RTO observado y objetivo | Medir desde inicio de recuperación hasta aprobación del servicio, separando provisión, restauración, verificación, switch/arranque y flujos; acordar objetivo con datos/producto |
+| Evidencia y aceptación | ID del ensayo aislado, volumen, revisión/SHA, tiempos, conteos autorizados, URL tarjeta y aprobación. Sin secretos ni archivos dump |
+
+Para ensayar, crear una rama/base de recuperación **separada** y comprobar destino con otro responsable. La acción Neon **Restore from history sobrescribe todas las bases de la rama elegida**: nunca confirmar sobre la rama productiva como ensayo. Consultar la documentación oficial de [Instant restore](https://neon.com/docs/introduction/branch-restore) y [history window](https://neon.com/docs/postgres/backup-restore/history-window); sus capacidades/descripciones no certifican la configuración de esta cuenta. Si no hay PITR suficiente, aprobar un backup externo cifrado/programado y ensayarlo. No marcar cerrado solo por disponer de una rama o por una restauración sintética local.
 
 ### Respaldo manual recomendado: formato custom
 
@@ -199,6 +224,10 @@ Usar ID/URL real de historia/tarjeta cuando corresponda; el repo no define un pr
 Ciclo: **detectar → contener → registrar/enlazar → reproducir → priorizar en tablero → corregir + test → CI/revisión → desplegar/verificar → observar → cerrar**. Cada mejora necesita dueño, prioridad, criterio de aceptación verificable, evidencia y vínculo al incidente/historia. Separar restauración inmediata de la investigación y del trabajo preventivo; no cerrar una tarjeta solo porque `/health` volvió a 200.
 
 ## 8. Cierre y evidencia pendiente
+
+Informe ejecutado: [cierre operativo 2026-11-30 UTC](docs/operational-closeout-20261130.md). Incluye comprobaciones públicas reales, 49 pruebas Core seleccionadas, ensayo local sintético de dump/restore y pendientes de producción/tablero. Dictamen: **cierre no aprobado**, sin certificar backups ni RPO/RTO productivos.
+
+Actualización técnica posterior: suite completa **284 passed, sin skips, en 60.09 s**, con PostgreSQL 15 descartable en tmpfs y dos workers; una ejecución previa de 283 casos completó en 74.90 s. `python -B -m pytest --require-database -q --durations=15` es el comando de CI/perfil. Se preservan pruebas de migración/carreras y bcrypt productivo 12; ver [testing](docs/testing.md) para reproducir, opciones de diagnóstico y aislamiento. No extrapolar los tiempos a hardware distinto ni confundirlos con RTO. `/health` ahora hace explícitos entorno, SHA y contingencia Gemini; todavía hay que desplegarlo y validar consola/Neon según sección 2/4.
 
 El repo aporta migraciones, comprobación de esquema, pruebas, CI y plantillas. **No certifica** backups automáticos, permisos externos, PITR, restauración de producción, protección de ramas o despliegues reales. Completar y enlazar evidencia de cada checkbox antes del cierre DevOps.
 

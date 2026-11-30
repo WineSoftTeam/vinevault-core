@@ -304,6 +304,7 @@ class UnifiedWineItemTests(PostgresAPITestCase):
 
 
 class WineItemMigrationTests(PostgresAPITestCase):
+    supports_shared_schema = False
     async def test_simplified_tasting_migration_preserves_legacy_metrics_and_allows_nulls(self):
         cellar = (await self.create_space())["default_wine_cellar"]
         response = await self.client.post(

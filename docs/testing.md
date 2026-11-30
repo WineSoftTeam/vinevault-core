@@ -25,11 +25,29 @@ En Linux/CI: `python -B -m pytest --require-database`. Incluye tanto los tests h
 Solo los nuevos flujos: `python -B -m pytest tests/integration --require-database -v`.
 Sin PostgreSQL se puede ejecutar `python -B -m pytest`: los casos DB se omiten, pero esto **no** sustituye el check previo al despliegue. Los tres casos de salud simulada no necesitan DB.
 
+## Rendimiento y base descartable
+
+`pytest.ini` utiliza dos procesos xdist (`-n 2 --dist=loadfile`); instalar `requirements-dev.txt`, que incluye el plugin. No hay tests concurrentes dentro del mismo proceso. Para diagnóstico secuencial: `-n 0`; para recrear todos los esquemas API por prueba: `-n 0 --fresh-api-schema`. La salida de `--durations=15` se conserva en CI.
+
+Para tiempos reproducibles sin modificar la DB habitual, usar PostgreSQL 15 en tmpfs:
+
+```powershell
+docker compose -p vinevault-ci-performance -f docker-compose-ci.yml up -d --wait
+$env:TEST_DATABASE_URL='postgresql+asyncpg://postgres:ci-only-password@127.0.0.1:55432/vinevault_ci'
+.\venv\Scripts\python.exe -B -m pytest --require-database -q --durations=15
+docker compose -p vinevault-ci-performance -f docker-compose-ci.yml down
+```
+
+El puerto 55432 se limita a loopback. Credenciales ficticias, sin volumen persistente; `down` destruye esa DB de pruebas. **Nunca usar este compose ni tmpfs para producción/backups.** CI usa también tmpfs en su service efímero. La instancia habitual de compose en 5432 no se toca. Rendimiento medido en Windows/Python 3.11.9: **284 passed en 60.09 s**, sin omisiones, con dos workers. Depende de CPU, I/O y carga: no es un SLA; repetir en CI del SHA promovido.
+
 ## Estructura y aislamiento
 
 - `pytest.ini`: descubrimiento en `tests/`, imports compatibles con los helpers históricos, asyncio estricto y loops por caso.
 - `tests/conftest.py`: configuración de seguridad **antes** de importar la app. Sustituye la URL habitual por la de test (o una URL deshabilitada), desactiva Kafka y credenciales IA y usa una clave JWT solo de pruebas. Valida `--require-database`.
-- `tests/integration/conftest.py`: fixtures `database`, `client`, `account`, `owner`, `sensor`, `pro_owner`. Cada caso DB crea `test_api_flow_<uuid>`, usa únicamente ese esquema y lo elimina en `finally`, incluso ante fallos. Las sesiones de requests pueden hacer commits reales sin contaminar otros casos. No se ejecuta lifespan ni los seeds mutantes de `app/main.py`.
+- `tests/conftest.py` crea un esquema `test_api_session_<uuid>` exclusivo por worker; antes de cada caso API ejecuta `TRUNCATE` calificado por esquema, con `RESTART IDENTITY CASCADE`. Permite commits/conexiones/bloqueos reales, no un rollback exterior que falsee carreras. Al finalizar elimina solo su esquema. Los overrides siguen restaurándose por caso. `tests/integration/conftest.py` usa este recurso en `database`, `client`, `account`, `owner`, `sensor`, `pro_owner`; no ejecuta lifespan/seeds.
+- Los casos que modifican tablas o migran conservan esquemas independientes desde cero. En clases basadas en `PostgresAPITestCase`, declarar `supports_shared_schema=False` para toda la clase o enumerar los métodos DDL en `schema_mutation_tests`. `DatabaseMigrationOperationsTests` mantiene su aislamiento original. Añadir DDL a un caso compartido sin optar fuera es un error de fixture.
+- El engine API conserva caché de compilación SQL, pero cada caso cierra su pool dentro del mismo loop antes de reutilizarlo en otro; no se comparten conexiones asyncpg ligadas a loops distintos. `unittest` standalone conserva su esquema nuevo por caso.
+- Solo pytest sustituye `pwd_context` por bcrypt real de coste 4. No hay bypass de hash/verify ni cambio de coste productivo (12), comprobado por un intérprete independiente. `PYTHONASYNCIODEBUG=1` permite diagnosticar con las trazas de creación de futures/tasks que unittest habilita por defecto; sin esa variable, se conserva un loop/contexto nuevo por caso pero no ese coste de depuración.
 - `client` utiliza `httpx.ASGITransport` sobre la app real. `get_db` y las factorías locales de sesiones de health/importación se redirigen al esquema temporal. Las sustituciones se restauran al terminar.
 - Las cuentas se registran y autentican por las rutas IAM reales (login form `username`/`password`); no se sustituyen JWT ni guards de pertenencia. Se mantienen cuotas Free normales. La fixture Pro crea un ciclo ACTIVE iniciado/no vencido, sin simular el proveedor de pagos ni otorgar permisos por un simple flag.
 - La fixture sensor crea un dispositivo asignado y un Edge activo con API key ficticia. Los envíos usan su Bearer real, no un bypass de autenticación Edge. Los umbrales se configuran por API.
@@ -37,7 +55,7 @@ Sin PostgreSQL se puede ejecutar `python -B -m pytest`: los casos DB se omiten, 
 
 Se requiere PostgreSQL real: SQLite no reproduce JSONB, enums, agregados ni `SELECT FOR UPDATE`. El esquema se crea con metadata, igual que el helper histórico `PostgresAPITestCase`; estas fixtures **no** certifican por sí solas una migración desde una base antigua. Las pruebas Alembic existentes siguen ejecutándose en sus esquemas temporales.
 
-Los overrides globales de la app exigen ejecución secuencial dentro de cada proceso. No se añade soporte de concurrencia entre tests/threads; la concurrencia dentro de un flujo se prueba por los casos históricos específicos.
+Los overrides globales de la app exigen ejecución secuencial dentro de cada proceso. xdist separa procesos/esquemas; no se añade soporte entre tests/threads del mismo worker. La concurrencia dentro de cada flujo sigue probándose con sesiones/transacciones reales.
 
 ## Flujos añadidos
 

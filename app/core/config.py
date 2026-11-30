@@ -1,8 +1,9 @@
 from urllib.parse import quote_plus
 from typing import Literal
+import re
 
 from dotenv import load_dotenv
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 load_dotenv()
@@ -25,7 +26,8 @@ class Settings(BaseSettings):
 
     SERVICE_NAME: str = "vinevault-core"
     SERVICE_VERSION: str = "1.0.0"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: Literal["development", "test", "staging", "production"] = "development"
+    RENDER_GIT_COMMIT: str = ""
     CORS_ORIGINS: str = "http://localhost:4200,http://127.0.0.1:4200"
 
     SQLALCHEMY_ECHO: bool = False
@@ -42,6 +44,7 @@ class Settings(BaseSettings):
     BILLING_SERVICE_URL: str = "http://localhost:8001"
 
     # Gemini AI
+    GEMINI_ENABLED: bool = True
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GEMINI_AUTOCOMPLETE_MODEL: str = ""
@@ -54,6 +57,22 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: str = ""
     DEEPSEEK_MODEL: str = "deepseek-flash"
     DEEPSEEK_REQUEST_TIMEOUT_SECONDS: float = Field(default=20.0, gt=0, le=60)
+
+    @field_validator("ENVIRONMENT", mode="before")
+    @classmethod
+    def normalize_environment(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @property
+    def deployment_revision(self) -> str | None:
+        """Render supplies this publicly identifiable SHA; never echo arbitrary env input."""
+        return self.RENDER_GIT_COMMIT.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", self.RENDER_GIT_COMMIT) else None
+
+    @property
+    def gemini_configuration_status(self) -> str:
+        if not self.GEMINI_ENABLED:
+            return "disabled"
+        return "configured" if self.GEMINI_API_KEY.strip() else "not_configured"
 
     @model_validator(mode="after")
     def validate_production_secret(self) -> "Settings":

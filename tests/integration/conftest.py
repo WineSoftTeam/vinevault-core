@@ -34,22 +34,23 @@ async def client():
 
 
 @pytest_asyncio.fixture
-async def database(monkeypatch):
+async def database(monkeypatch, api_schema):
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL for PostgreSQL integration flows")
-    schema = f"test_api_flow_{uuid4().hex}"
-    admin = create_async_engine(url)
-    engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
+    schema = api_schema.schema if api_schema else f"test_api_flow_{uuid4().hex}"
+    admin = create_async_engine(url) if api_schema is None else None
+    engine = api_schema.engine if api_schema else create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     previous = app.dependency_overrides.copy()
     created = False
     try:
-        async with admin.begin() as connection:
-            await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-        created = True
-        async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+        if admin is not None:
+            async with admin.begin() as connection:
+                await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+            created = True
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
 
         async def isolated_db():
             async with sessions() as session:
@@ -63,10 +64,11 @@ async def database(monkeypatch):
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous)
         await engine.dispose()
-        if created:
+        if created and admin is not None:
             async with admin.begin() as connection:
                 await connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
-        await admin.dispose()
+        if admin is not None:
+            await admin.dispose()
 
 
 @pytest_asyncio.fixture

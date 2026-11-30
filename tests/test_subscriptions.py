@@ -71,6 +71,7 @@ class SubscriptionCatalogTests(unittest.TestCase):
 
 
 class SubscriptionAPITests(PostgresAPITestCase):
+    schema_mutation_tests = frozenset({"test_migration_preserves_accounts_spaces_and_inventory"})
     extra_spaces_allowance = 0
     extra_cellars_allowance = 0
 
