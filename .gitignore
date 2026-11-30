@@ -30,6 +30,14 @@ env/
 .coverage
 coverage.xml
 htmlcov/
+test-results/
+backups/
+*.dump
+*.backup
+*.sql
+*.sql.gz
+*.sql.zip
+!migrations/**/*.sql
 
 # Type check / lint caches
 .mypy_cache/

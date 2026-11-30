@@ -7,6 +7,8 @@ from typing import Any, Optional
 from uuid import UUID
 
 from app.core.database import AsyncSessionLocal
+from app.core.observability import log_event
+from pydantic import ValidationError
 from app.device.applications.command_handlers import DeviceControlCommandServiceImpl
 from app.device.applications.command_handlers.alert_incident_handler import AlertIncidentServiceImpl
 from app.device.applications.command_handlers.device_presence_command_handler import DevicePresenceCommandServiceImpl
@@ -30,6 +32,16 @@ from .device_event_publisher import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def decode_event(value: bytes):
+    if not value:
+        return None
+    try:
+        return json.loads(value.decode("utf-8"))
+    except (ValueError, UnicodeError):
+        log_event(logger, logging.WARNING, "kafka.message.rejected", reason="invalid_json")
+        return None
 
 
 class KafkaEdgeEventConsumer:
@@ -67,8 +79,8 @@ class KafkaEdgeEventConsumer:
                 group_id=self._group_id,
                 auto_offset_reset="latest",
                 enable_auto_commit=True,
-                value_deserializer=lambda value: json.loads(value.decode("utf-8")) if value else {},
-                key_deserializer=lambda value: value.decode("utf-8") if value else None,
+                value_deserializer=decode_event,
+                key_deserializer=lambda value: value.decode("utf-8", errors="replace") if value else None,
             )
             await self._consumer.start()
             self._task = asyncio.create_task(self._consume())
@@ -108,7 +120,9 @@ class KafkaEdgeEventConsumer:
 
         try:
             async for message in self._consumer:
-                payload = message.value or {}
+                if message.value is None:  # Tombstone or malformed JSON already logged by decoder.
+                    continue
+                payload = message.value
                 if not isinstance(payload, dict):
                     logger.warning(
                         "Skipping non-dict Kafka message topic=%s partition=%s offset=%s",
@@ -119,11 +133,11 @@ class KafkaEdgeEventConsumer:
                     continue
                 try:
                     await self._dispatch(message.topic, payload)
-                except Exception:
-                    logger.exception(
-                        "Failed to process Kafka message from %s",
-                        message.topic,
-                    )
+                except ValidationError as exc:
+                    log_event(logger, logging.WARNING, "kafka.message.rejected",
+                              reason="invalid_payload", error_type=type(exc).__name__)
+                except Exception as exc:
+                    log_event(logger, logging.ERROR, "kafka.message.failed", error_type=type(exc).__name__)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -149,14 +163,7 @@ class KafkaEdgeEventConsumer:
         from app.device.domain.commands import UpdateDevicePresenceStatusCommand
 
         device_id, hardware_id = self._extract_device_reference(payload)
-        logger.info(
-            "Processing device presence change topic=%s device_id=%s hardware_id=%s status=%s occurred_at=%s",
-            DEVICE_PRESENCE_CHANGED_TOPIC,
-            str(device_id) if device_id is not None else None,
-            hardware_id,
-            payload.get("status"),
-            payload.get("occurred_at"),
-        )
+        log_event(logger, logging.INFO, "device.presence.received")
         command = UpdateDevicePresenceStatusCommand(
             device_id=device_id,
             hardware_id=HardwareId(value=hardware_id) if hardware_id is not None else None,

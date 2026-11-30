@@ -73,6 +73,7 @@ class ProfileValidationTests(unittest.TestCase):
 
 
 class ProfileAPITests(PostgresAPITestCase):
+    schema_mutation_tests = frozenset({"test_migration_adds_preferred_language_with_default_and_constraint"})
     async def set_user_password(self, user_id: int, raw_password: str) -> str:
         hashed = get_password_hash(raw_password)
         async with self.sessions() as session:

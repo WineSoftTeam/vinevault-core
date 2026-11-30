@@ -23,6 +23,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=512m
           --health-cmd="pg_isready -U postgres -d vinevault_ci"
           --health-interval=5s
           --health-timeout=5s
@@ -57,5 +58,16 @@ jobs:
           PY
       - name: Compile Python sources
         run: python -B -m compileall -q app tests scripts
-      - name: Run backend tests
-        run: python -B -m unittest discover -s tests -v
+      - name: Migrate disposable CI database and verify schema
+        run: |
+          python -m alembic upgrade head
+          python -m scripts.check_database
+      - name: Run pytest (PostgreSQL integration required)
+        run: python -B -m pytest --require-database -q --durations=15 --junitxml=test-results/pytest.xml
+      - name: Upload pytest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-pytest-results
+          path: test-results/pytest.xml
+          if-no-files-found: warn

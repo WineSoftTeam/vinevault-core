@@ -239,6 +239,7 @@ def upgrade_database(connection):
 
 
 class SpaceMigrationTests(PostgresAPITestCase):
+    supports_shared_schema = False
     async def legacy_schema(self, connection):
         await connection.execute(text("DROP TABLE space_members"))
         for column in ("space_type", "subscription_plan", "subscription_status"):

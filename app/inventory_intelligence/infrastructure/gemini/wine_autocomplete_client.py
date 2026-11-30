@@ -27,7 +27,7 @@ class GeminiWineAutocompleteClient:
         return settings.GEMINI_AUTOCOMPLETE_MODEL.strip() or settings.GEMINI_MODEL
 
     def _create_client(self):
-        if not settings.GEMINI_API_KEY:
+        if settings.gemini_configuration_status != "configured":
             raise RuntimeError("Gemini is not configured")
         from google import genai
         from google.genai import types

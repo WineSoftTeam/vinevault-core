@@ -1,4 +1,6 @@
 from datetime import datetime, timezone
+import logging
+from app.core.observability import log_event
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -16,6 +18,9 @@ from app.telemetry.domain.environment_report import (
 )
 from .models.device_telemetry_orm import DeviceTelemetryORM as Reading
 from .models.environment_state_orm import EnvironmentStateORM as State
+
+
+logger = logging.getLogger(__name__)
 
 
 class EnvironmentRepository:
@@ -88,6 +93,9 @@ class EnvironmentRepository:
         if cellar_id:
             unmonitored_query = unmonitored_query.where(Cellar.id == cellar_id)
         unmonitored = await self.session.scalar(unmonitored_query)
+        stale = not sensors or unmonitored > 0 or len(rows) > 100 or any(sensor.is_stale for sensor in sensors)
+        if stale:
+            log_event(logger, logging.INFO, "telemetry.readings.unavailable", reason="missing_or_stale")
         return EnvironmentalReport(
             space_id=space_id, cellar_id=cellar_id, start=start, end=end, points=points,
             points_truncated=include_points and values[0] > len(points), sensors=sensors, sensors_truncated=len(rows) > 100,
@@ -102,6 +110,6 @@ class EnvironmentRepository:
                 humidity=MetricStatistics(min=values[4], max=values[5], avg=values[6]), total_points=values[0],
                 total_incidents=total_incidents, active_incidents_count=active_count, last_reading_at=last,
                 unmonitored_cellars=unmonitored,
-                is_stale=not sensors or unmonitored > 0 or len(rows) > 100 or any(sensor.is_stale for sensor in sensors),
+                is_stale=stale,
             ),
         )

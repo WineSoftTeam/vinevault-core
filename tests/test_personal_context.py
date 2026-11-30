@@ -1,7 +1,8 @@
-"""API integration checks against PostgreSQL, isolated in a temporary schema.
+"""API checks with committed data isolated in pytest's worker-owned schema.
 
 Set TEST_DATABASE_URL to an explicit postgresql+asyncpg:// URL before running.
 The normal app lifespan (including factory/edge seeds) is deliberately not run.
+Standalone unittest and schema-mutation cases keep a fresh schema per test.
 """
 import asyncio
 import os
@@ -30,22 +31,35 @@ from app.iam.models import User
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to run PostgreSQL checks")
 class PostgresAPITestCase(unittest.IsolatedAsyncioTestCase):
+    supports_shared_schema = True
+    schema_mutation_tests = frozenset()
+
+    def _setupAsyncioRunner(self):
+        # unittest forces debug=True, collecting a creation traceback for every
+        # future/task on every SQL await. Opt back in explicitly for diagnostics.
+        self._asyncioRunner = asyncio.Runner(debug=bool(os.getenv("PYTHONASYNCIODEBUG")))
+
     # Non-quota suites get explicit purchased capacity for their multi-space/cellar fixtures.
     extra_spaces_allowance = 10
     extra_cellars_allowance = 10
 
     async def asyncSetUp(self):
-        self.schema = f"test_personal_context_{uuid4().hex}"
+        self._shared_schema = getattr(self, "_pytest_api_schema", None)
+        self.schema = self._shared_schema or f"test_personal_context_{uuid4().hex}"
         url = os.environ["TEST_DATABASE_URL"]
-        self.admin_engine = create_async_engine(url)
-        async with self.admin_engine.begin() as connection:
-            await connection.execute(text(f'CREATE SCHEMA "{self.schema}"'))
-        self.engine = create_async_engine(
+        self.admin_engine = None
+        if not self._shared_schema:
+            self.admin_engine = create_async_engine(url)
+            async with self.admin_engine.begin() as connection:
+                await connection.execute(text(f'CREATE SCHEMA "{self.schema}"'))
+        self.engine = getattr(self, "_pytest_api_engine", None) or create_async_engine(
             url, connect_args={"server_settings": {"search_path": self.schema}}
         )
+        self.addAsyncCleanup(self.engine.dispose)
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
-        async with self.engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+        if not self._shared_schema:
+            async with self.engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
         async with self.sessions() as session:
             session.add_all([
                 User(id=i, username=f"testuser{i}", email=f"test{i}@example.com", hashed_password="not-used", full_name=f"User {i}", extra_spaces_allowance=self.extra_spaces_allowance)
@@ -66,10 +80,11 @@ class PostgresAPITestCase(unittest.IsolatedAsyncioTestCase):
         await self.client.aclose()
         app.dependency_overrides.pop(get_db, None)
         await self.engine.dispose()
-        async with self.admin_engine.begin() as connection:
-            # Only remove the unique schema created by this test, never public tables.
-            await connection.execute(text(f'DROP SCHEMA "{self.schema}" CASCADE'))
-        await self.admin_engine.dispose()
+        if self.admin_engine is not None:
+            async with self.admin_engine.begin() as connection:
+                # Only remove the unique schema created by this test, never public tables.
+                await connection.execute(text(f'DROP SCHEMA "{self.schema}" CASCADE'))
+            await self.admin_engine.dispose()
 
     def headers(self, user_id=1):
         return {"Authorization": f"Bearer {create_access_token({'sub': str(user_id)})}"}

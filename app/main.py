@@ -9,6 +9,7 @@ from .core.space_security import authorize_inventory_autocomplete, authorize_spa
 from fastapi.middleware.cors import CORSMiddleware
 
 from .core.config import settings
+from .core.observability import configure_logging, log_event, RequestCorrelationMiddleware
 from .core.database import AsyncSessionLocal, close_db, init_db
 from .device.domain.models import EdgeDevice
 from .device.domain.models.value_objects import ApiKey
@@ -43,17 +44,7 @@ from .subscriptions.interfaces.rest.controllers.subscription_controller import r
 from .profile.interfaces.rest.controllers.profile_controller import router as profile_router
 from .analytics.interfaces.rest.controller import router as analytics_router
 
-# Configurar logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
-logging.getLogger("sqlalchemy.pool").setLevel(logging.WARNING)
-logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-logging.getLogger("aiokafka").setLevel(logging.WARNING)
-logging.getLogger("aiokafka.consumer").setLevel(logging.WARNING)
-logging.getLogger("aiokafka.producer").setLevel(logging.WARNING)
+configure_logging()
 logger = logging.getLogger(__name__)
 
 async def seed_fixed_factory_devices(
@@ -176,8 +167,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Request-ID"],
 )
+app.add_middleware(RequestCorrelationMiddleware)
 
 setup_exception_handlers(app)
 
@@ -221,17 +213,25 @@ async def health_check():
                 await session.execute(text("SELECT 1"))
     except Exception as exc:  # A health endpoint must not leak connection details.
         database_status = "error"
-        logger.warning("Health database check failed: %s", exc.__class__.__name__)
+        log_event(logger, logging.WARNING, "database.health.failed", error_type=type(exc).__name__)
 
     payload = {
         "status": "ok" if database_status == "ok" else "degraded",
         "service": settings.SERVICE_NAME,
         "version": settings.SERVICE_VERSION,
+        "environment": settings.ENVIRONMENT,
+        "revision": settings.deployment_revision,
         "checks": {
             "database": database_status,
             "ai": {
-                "deepseek_configured": bool(settings.DEEPSEEK_API_KEY),
-                "gemini_configured": bool(settings.GEMINI_API_KEY),
+                "deepseek_configured": bool(settings.DEEPSEEK_API_KEY.strip()),
+                "gemini_configured": bool(settings.GEMINI_API_KEY.strip()),
+                "gemini": {
+                    "enabled": settings.GEMINI_ENABLED,
+                    "status": settings.gemini_configuration_status,
+                    "mode": "enabled" if settings.gemini_configuration_status == "configured" else "contingency",
+                    "provider_checked": False,
+                },
             },
         },
     }

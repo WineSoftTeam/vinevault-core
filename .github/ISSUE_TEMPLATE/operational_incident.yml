@@ -1,0 +1,62 @@
+name: Incidente operativo
+description: Fallo de CI, despliegue, BD, IoT o IA y seguimiento de mejora (sin secretos).
+title: "[Incidente] "
+body:
+  - type: markdown
+    attributes:
+      value: "No pegar DSNs, contraseñas, tokens, dumps, PII, prompts ni payloads reales. Usar evidencia sanitizada y referencias protegidas. Seguir DEVOPS.md."
+  - type: input
+    id: tracking
+    attributes:
+      label: Historia / tarjeta / incidente relacionado
+      description: ID o URL real; si no existe, crear seguimiento antes del cierre.
+  - type: input
+    id: window
+    attributes:
+      label: Fecha y ventana UTC
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Entorno
+      options:
+        - Producción
+        - Staging
+        - CI
+        - Desarrollo / test local
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Impacto, severidad y responsable
+      description: Función afectada, duración, alcance sin PII y dueño de la respuesta.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versiones y evidencia
+      description: Core/UI SHA, deploy o run CI, revisión Alembic, endpoint/componente, request_id, códigos/reason y enlaces sanitizados. Nunca excepción/SQL crudos.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproducción segura y esperado / observado
+      description: Pasos con datos sintéticos; indicar si no es reproducible todavía.
+    validations:
+      required: true
+  - type: textarea
+    id: containment
+    attributes:
+      label: Contención, recuperación y decisión
+      description: Workaround, rollback/forward, referencia protegida al backup si aplica, autorización, RPO/RTO observado y validaciones posteriores. No adjuntar dumps.
+    validations:
+      required: true
+  - type: textarea
+    id: followup
+    attributes:
+      label: Causa raíz y tarjeta de mejora
+      description: Hipótesis vs causa confirmada, test de regresión, dueño/fecha/prioridad, criterio de aceptación y PR/CI/deploy de solución. Completar antes de cerrar.

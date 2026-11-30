@@ -2,6 +2,14 @@
 
 Backend de Vinevault con FastAPI y PostgreSQL. Esta guía ejecuta la infraestructura en Docker Desktop y el backend directamente en tu equipo.
 
+Runbook de migraciones, backup/restore, rollback, checklist Render/Netlify y trazabilidad al tablero: [DEVOPS.md](DEVOPS.md). Comprobación de esquema **solo lectura**, con el destino configurado: `python -m scripts.check_database` (no ejecuta seeds ni sustituye Alembic).
+
+## Tests y CI
+
+Logs JSON seguros, correlación por petición y comportamiento ante fallos de IA/IoT: [docs/operations-observability.md](docs/operations-observability.md).
+
+Con dependencias de `requirements-dev.txt` y `TEST_DATABASE_URL` apuntando a PostgreSQL de pruebas: `python -B -m pytest --require-database`. Incluye flujos API aislados, mocks HTTP de DeepSeek y tests existentes. Preparación, fixtures y cobertura: [docs/testing.md](docs/testing.md). CI ejecuta este mismo check con PostgreSQL 15.
+
 ## Requisitos
 
 - Python 3.11 y `pip`.

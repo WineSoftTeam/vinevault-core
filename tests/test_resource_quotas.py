@@ -30,6 +30,7 @@ class QuotaPolicyTests(unittest.TestCase):
 
 
 class ResourceQuotaTests(PostgresAPITestCase):
+    schema_mutation_tests = frozenset({"test_migration_preserves_data_and_normalizes_legacy_paid_plan"})
     extra_spaces_allowance = 0
     extra_cellars_allowance = 0
 
