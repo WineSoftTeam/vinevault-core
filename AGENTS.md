@@ -21,6 +21,8 @@
 
 ## Wiring and boundaries
 
+- Safe JSON logs/request correlation: `app/core/observability.py`; never log raw headers, bodies, provider output, SQL parameters or exception text. `X-Request-ID` accepts UUID only. Global errors sanitize validation inputs, map SQLAlchemy to 503 (integrity remains 409), unexpected errors to generic 500. Physical telemetry envelope is [-100,150] C / [0,100] % for present finite metrics, separate from conservation thresholds. See `docs/operations-observability.md`.
+
 - `app/main.py` owns routers, ORM imports, seeds and Kafka/outbox lifecycle; `app/dependencies.py` is the composition root. `device` also owns organizations, spaces, thresholds and alerts. Other contexts use `interfaces/acl.py`/`applications/acl.py` facades; IAM has a flatter router/CRUD layout.
 - All ORM contexts share `app.core.database.Base`. Register new models in context `models/__init__.py` and check imports in both startup and `migrations/env.py`; missing registration can omit tables from metadata.
 - Several concrete device handlers live in `app/device/applications/command_handlers/__init__.py`, not separate leaf files.

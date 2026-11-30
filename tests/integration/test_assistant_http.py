@@ -63,7 +63,7 @@ async def test_real_adapter_receives_structured_context(client, pro_owner, assis
     ("malformed", 502, "invalid_response"), ("incomplete", 502, "invalid_response"),
     ("quota", 429, "quota_exceeded"), ("upstream", 503, "unavailable"),
 ])
-async def test_provider_failures_are_controlled_without_retries(client, pro_owner, assistant_inventory, deepseek, failure, status, code):
+async def test_provider_failures_are_controlled_without_retries(client, pro_owner, assistant_inventory, deepseek, failure, status, code, caplog):
     install, requests = deepseek
 
     def handler(request):
@@ -83,6 +83,10 @@ async def test_provider_failures_are_controlled_without_retries(client, pro_owne
     assert response.status_code == status, response.text
     assert response.json()["detail"]["code"] == code
     assert "fake-provider-secret" not in response.text
+    assert "fake-provider-secret" not in caplog.text
+    events = [record for record in caplog.records if getattr(record, "event", "") == "deepseek.assistant.failed"]
+    assert len(events) == 1
+    assert events[0].request_id == response.headers["x-request-id"]
     assert len(requests) == 1
     if status == 429:
         assert response.headers["retry-after"] == "30"

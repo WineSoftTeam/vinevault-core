@@ -1,4 +1,6 @@
 from datetime import datetime
+import logging
+from app.core.observability import log_event
 
 from fastapi.encoders import jsonable_encoder
 
@@ -9,6 +11,9 @@ from app.telemetry.domain.commands import RecordDeviceTelemetryCommand
 from app.telemetry.domain.models import DeviceTelemetryRecord
 from app.telemetry.infrastructure.database.repositories import TelemetryRepository
 from app.telemetry.domain.environment_policy import configured_thresholds, naive_utc
+
+
+logger = logging.getLogger(__name__)
 
 
 class TelemetryCommandServiceImpl:
@@ -63,6 +68,8 @@ class TelemetryCommandServiceImpl:
             await self._alert_incident_service.evaluate_telemetry(saved, assignment=assignment, auto_commit=False)
         # Current snapshot, sampled history, presence, incidents and outbox commit together.
         await self._telemetry_repo.commit()
+        log_event(logger, logging.INFO, "telemetry.ingestion.completed", history_saved=saved.history_saved,
+                  reason="accepted" if accepted else "late_or_duplicate")
         if accepted and publish_event and self._device_event_publisher is not None:
             await self._device_event_publisher.publish_device_telemetry_recorded(
                 saved,

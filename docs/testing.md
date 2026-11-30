@@ -70,4 +70,4 @@ El workflow manual `.github/workflows/post-deploy-smoke.yml` permanece separado:
 
 ## Verificación local de la nueva suite
 
-`python -B -m pytest tests/integration --require-database -q`: **16 passed** con PostgreSQL local. La ejecución sin `TEST_DATABASE_URL` y con `--require-database` se rechaza como error de configuración, antes de importar la app. No se llamó a proveedores externos ni se ejecutó el arranque de la aplicación. Se observaron únicamente las advertencias existentes de deprecación Pydantic en configuración/IAM.
+La suite inicial de integración completó **16 passed**. Tras el refuerzo de resiliencia, el comando de [operations-observability.md](operations-observability.md) completa **34 passed**, incluyendo los nuevos tests de telemetría/logging y estos flujos. La ejecución sin `TEST_DATABASE_URL` y con `--require-database` se rechaza como error de configuración, antes de importar la app. No se llamó a proveedores externos ni se ejecutó el arranque de la aplicación. Se observaron únicamente las advertencias existentes de deprecación Pydantic en configuración/IAM.

@@ -3,6 +3,7 @@ from typing import Any, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from app.telemetry.domain.payload_validation import validate_environment_payload
 
 
 class RecordDeviceTelemetryRequest(BaseModel):
@@ -11,6 +12,11 @@ class RecordDeviceTelemetryRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
     occurred_at: Optional[datetime] = None
     source: str = Field(default="edge", min_length=1)
+
+    @field_validator("payload")
+    @classmethod
+    def valid_environment(cls, value):
+        return validate_environment_payload(value)
 
     @field_validator("hardware_id")
     @classmethod

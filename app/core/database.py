@@ -24,7 +24,8 @@ def _build_connect_args() -> dict:
 engine = create_async_engine(
     _build_engine_url(),
     connect_args=_build_connect_args(),
-    echo=settings.SQLALCHEMY_ECHO,
+    echo=False,  # SQL/parameters can contain credentials and tenant data; use safe operational events.
+    hide_parameters=True,
     pool_pre_ping=True,
 )
 

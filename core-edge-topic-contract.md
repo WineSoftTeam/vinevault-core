@@ -21,6 +21,8 @@ Este documento resume lo que el `edge` espera recibir y enviar por Kafka para qu
 
 ## Reglas de interoperabilidad
 
+- Validación Core de métricas ambientales: valores presentes/no nulos numéricos finitos, temperatura [-100,150] °C y humedad [0,100] %. Valores fuera del envelope se rechazan antes de escrituras (REST `422`; Kafka evento de rechazo sin payload). Esto no sustituye los umbrales de conservación. JSON Kafka inválido no detiene el procesamiento de los siguientes mensajes; no se agrega DLQ ni garantía de reentrega. Véase `docs/operations-observability.md`.
+
 - La ingesta ambiental Core actualiza un snapshot por comunicación y solo persiste puntos históricos por cruce/deadband/heartbeat. El formato Kafka existente no cambia; los eventos representan lecturas aceptadas, no exclusivamente filas históricas. La ingesta REST agrega `history_saved` y conserva los campos anteriores. Con `history_saved=false`, el ID de respuesta no debe usarse como referencia a una fila histórica. La resincronización de dispositivos no es una resincronización del histórico ambiental.
 
 - Las alertas se evalúan por asignación/espacio aun sin cava. La nueva consulta REST `GET /api/v1/alerts?space_id={UUID}` enriquece la asociación actual de cava y localiza mensajes sin alterar el payload del topic de alertas; los consumidores Edge no requieren cambios.
