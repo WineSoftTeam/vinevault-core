@@ -31,8 +31,8 @@ En Netlify: `API_BASE_URL` pública HTTPS de Core, comando configurado en el rep
 1. Revisar por canal seguro `SECRET_KEY` fuerte antes de activar `ENVIRONMENT=production`. En **Environment** del servicio correcto definir `ENVIRONMENT=production`, `DATABASE_SSL=true`, el destino DB autorizado y CORS de Netlify. Las variables del proceso prevalecen sobre `.env`; el código normaliza espacios/mayúsculas y rechaza nombres de entorno desconocidos. No se fuerza production por detectar Render: staging también puede desplegarse allí.
 2. Gemini es opcional. Para habilitarlo: `GEMINI_ENABLED=true`, `GEMINI_API_KEY` nueva en el almacén de secretos y `GEMINI_MODEL` válido para la cuenta. Para exclusión deliberada: `GEMINI_ENABLED=false`; no añadir una clave ficticia. `GEMINI_ENABLED=true` sin clave deja modo contingencia y **no impide arrancar**. DeepSeek es independiente del análisis Gemini.
 3. Guardar, revisar rama de deploy y hacer deploy del commit aprobado tras su PR/CI. No activar un segundo migrador además del Dockerfile. Registrar SHA completo de `git rev-parse HEAD`, URL PR/CI y **deploy ID + SHA que muestra Render**, no solo la etiqueta `SERVICE_VERSION`.
-4. Render proporciona `RENDER_GIT_COMMIT`. `/health` publica `revision` solo cuando es un SHA válido de 40 caracteres; fuera de Render queda `null` salvo configuración explícita. No se obtiene el SHA ejecutando Git en el contenedor. Comparar `revision` con el SHA mostrado en el deploy (puede ser el merge commit y no el head previo de develop).
-5. Verificar `/` y `/health`: `environment=production`, `checks.database=ok` y `revision` esperada. En `checks.ai` se conservan los booleanos compatibles y se añade `gemini`: `enabled`, `status` (`configured`, `not_configured`, `disabled`), `mode` (`enabled`, `contingency`) y `provider_checked=false`. `configured` solo significa configuración presente: health no valida clave, cuota/modelo ni hace llamadas facturables. La ausencia de IA no cambia por sí sola el HTTP 200; una falla de DB sí da 503.
+4. Render proporciona `RENDER_GIT_COMMIT`. `/health` publica `revision` solo cuando es un SHA válido de 40 caracteres; fuera de Render queda `null` salvo configuración explícita de esa variable. `version` es SERVICE_VERSION, no un fallback que finja ser SHA. No se obtiene el SHA ejecutando Git en el contenedor. Comparar `revision` con el SHA mostrado en el deploy (puede ser el merge commit y no el head previo de develop).
+5. `/` devuelve metadatos (`service`, `version`, `environment`, enlaces), **no** prueba DB ni publica `revision`. Verificar en `/health`: `status=ok`, `environment=production`, `checks.database=ok` y `revision` esperada. En `checks.ai` se conservan los booleanos compatibles y se añade `gemini`: `enabled`, `status` (`configured`, `not_configured`, `disabled`), `mode` (`enabled`, `contingency`) y `provider_checked=false`. `configured` solo significa configuración presente: health no valida clave, cuota/modelo ni hace llamadas facturables. La ausencia de IA no cambia por sí sola el HTTP 200; una falla de DB sí da 503.
 6. Si Gemini entra en alcance del release, autorizar una prueba funcional con usuario sintético Pro y registrar solo código/latencia/reason, nunca prompts, claves o respuestas reales. Si no, aprobar explícitamente su exclusión/contingencia en la tarjeta. Adjuntar evidencia sanitizada y aprobación; no afirmar que el código local ya está en producción.
 
 ## 3. Esquema reproducible y cambios de BD
@@ -65,6 +65,14 @@ python -m scripts.check_database
 ```
 
 El último comando es **solo lectura** (transacción READ ONLY): compara la revisión con el único head del código y comprueba presencia de tablas/columnas ORM. Sale `0` si coincide, `1` si falta esquema/revisión o hay varios heads y `2` ante fallo de conexión/configuración durante la ejecución. No imprime DSNs ni datos de negocio. No certifica tipos, índices, constraints, permisos, datos ni ausencia de columnas extra; complementar con tests e inspección de la migración. No ejecuta `app.main`, `create_all` ni seeds.
+
+### Checker autónomo desde el checkout
+
+Desde la raíz, `python scripts/check_database.py` equivale a `python -m scripts.check_database`; el script incorpora la raíz a imports y resuelve Alembic/migrations desde su ubicación. Requiere **Python 3.11**, checkout completo (app, migrations, alembic.ini) y `python -m pip install -r requirements.txt` (incluye SQLAlchemy, asyncpg, Alembic, configuración y dependencias de los modelos). No requiere FastAPI iniciado, Docker, pytest ni herramientas pg_dump.
+
+Cargar `DATABASE_URL` de un destino autorizado mediante entorno seguro (o `.env` local ignorado), `DATABASE_SSL=true` para conexión remota verificada y la configuración válida habitual: en staging/production también `SECRET_KEY` fuerte por la validación compartida. Para un checker aislado puede usarse `ENVIRONMENT=test` sin arrancar la aplicación. No se hace una consulta productiva automáticamente. El usuario DB necesita conexión, acceso al esquema y lectura de revisión/catálogos; no necesita permisos de escritura para este script. Si faltan dependencias, el intérprete puede fallar antes del JSON sanitizado: instalar requirements primero.
+
+La imagen API actual no contiene `scripts/` ni herramientas PostgreSQL: ejecutar desde checkout/job administrado, no asumir que Render Shell expone un checkout completo dentro de Docker.
 
 Solo después arrancar la app: el lifespan puede normalizar los 50 dispositivos y reconciliar/eliminar registros Edge según su configuración. Verificar credenciales/configuración autorizadas antes del primer arranque. No arrancar contra una copia de recuperación para «ver si funciona» sin controlar esas mutaciones.
 
@@ -194,6 +202,41 @@ pg_restore --dbname="$PGDATABASE" --no-owner --no-acl --exit-on-error --single-t
 
 Configurar fuera del repo el check **Core CI / test** como obligatorio y la condición de deploy tras CI/approval. El YAML no impone por sí solo protección de ramas ni controla auto-deploy de Render/Netlify.
 
+### Smoke de release con identidad de despliegue
+
+`python scripts/smoke_check.py --backend-url https://<core> --expected-environment production --expected-revision <SHA-completo-de-40-hex>` valida HTTP 200, JSON `status=ok`, DB `ok` y coincidencia exacta del entorno/SHA solicitado. Se admiten también `EXPECTED_ENVIRONMENT` y `EXPECTED_REVISION`; argumentos CLI prevalecen. Puede añadirse `--frontend-url https://<ui>` y ajustar `--timeout` para un diagnóstico autorizado. El workflow manual ofrece los mismos inputs; no interpola sus valores como código shell.
+
+Sin expectativas comprueba salud DB, pero **no acredita identidad del release**. Revisión ausente, entorno distinto, JSON inválido o DB degradada fallan. El estado Gemini sigue siendo configuración, no una llamada facturable al proveedor. No reemplaza pruebas autenticadas ni se ejecuta automáticamente tras Render.
+
+### Política de calidad y seguridad de merge — 2026-11-30 UTC
+
+- Checks requeridos a configurar por administrador: **Core CI / test**, **Core CI / security**, **UI CI / build-and-test**, **UI CI / security**, según repo. Los jobs de seguridad son independientes: una vulnerabilidad no impide obtener el reporte de pruebas.
+- Mínimo operativo implementado: cero tests fallidos/errores; Core exige DB explícita y adjunta JUnit/duraciones; compilación Python y migración/check de esquema deben pasar. UI exige scripts, i18n, tests headless y build productivo (compilador/plantillas/budgets); adjunta JUnit. No existe lint dedicado y no se presenta como ejecutado.
+- Cobertura mínima funcional: cada cambio de comportamiento/seguridad necesita regresión del caso válido y del rechazo/fallo relevante; ejecutar la suite completa, no solo la selección. **No existe un porcentaje de cobertura instrumentado/acordado**; no se inventa 80/90 %. Cualquier umbral numérico requiere medición y aprobación del equipo antes de incorporarlo como gate.
+- `python scripts/security_check.py` bloquea nombres sensibles rastreados o nuevos no ignorados (`.env*` salvo `.env.example`, claves, dumps/SQL y respaldos) y firmas de tokens conocidos/llaves privadas/JWT incrustados. Core permite SQL versionado bajo migrations, pero también inspecciona su contenido. Solo imprime ruta/tipo, no coincidencias. No analiza el historial ni garantiza detectar contraseñas arbitrarias: complementar con revisión y secret scanning administrativo.
+- CI instala `pip-audit==2.9.0` y audita requirements.txt con transitivas: **cualquier vulnerabilidad no exceptuada o fallo de auditoría bloquea**. La única excepción explícita es la lista temporal de nueve IDs descrita abajo, autorizada el 2026-11-30 y con caducidad. UI audita lockfile productivo con `npm audit --package-lock-only --omit=dev --audit-level=high`: altos/críticos bloquean; moderados requieren seguimiento. Se publican reportes JSON incluso cuando fallan. Auditorías necesitan red; no usar `continue-on-error`, exclusiones genéricas o fixes forzados para fingir verde.
+- Medición 2026-11-30 UTC: auditoría Core inicial **19 vulnerabilidades en 5 paquetes** (`python-dotenv`, `python-jose`, `python-multipart`, `starlette`, `ecdsa`); UI producción **7 (4 altas, 3 moderadas)**. Son bloqueos existentes detectados por el nuevo gate, **no excepciones aprobadas**. Actualizar dependencias y validar compatibilidad en un cambio revisado antes de merge/release; no se migró framework/JWT automáticamente en este ajuste local.
+
+Actualización posterior del **2026-11-30 UTC**: dotenv **1.2.2**, python-multipart **0.0.34** y python-jose **3.5.0** instalados/probados; audit Core baja **19→9**, todavía bloqueante. FastAPI 0.115.6 requiere Starlette <0.42 y no admite sus fixes sin actualización conjunta; jose/ecdsa mantienen avisos sin fix seguro. Angular 21.2 actualizado, audit UI productivo **7→0**. Core **311 passed en 72.47 s**, Angular **703 passed**, build correcto con aviso de tamaño. Diagnóstico de los 19 registros, versiones/severidades, regresiones y seguimiento exacto en [cierre operativo, sección 9](docs/operational-closeout-20261130.md). No interpretar esta corrección parcial como aceptación de riesgo ni gate Core verde.
+
+### Excepción temporal explícita de dependencias — autorizada 2026-11-30
+
+Estado posterior a la medición anterior: por solicitud explícita del mantenedor en esta intervención se acepta **solo para el gate de dependencias Core** el riesgo de los nueve registros siguientes. No significa vulnerabilidades corregidas, ausencia de riesgo ni aprobación de producción.
+
+| Paquete evaluado | IDs exactos exceptuados |
+| --- | --- |
+| python-jose 3.5.0 | `PYSEC-2026-4298` |
+| ecdsa 0.19.2 | `PYSEC-2026-1325` |
+| starlette 0.41.3 | `PYSEC-2026-161`, `PYSEC-2026-249`, `PYSEC-2026-248`, `PYSEC-2026-1942`, `PYSEC-2026-1941`, `PYSEC-2026-2281`, `PYSEC-2026-2280` |
+
+- **Vigencia:** desde 2026-11-30 hasta antes de **2026-12-14T00:00:00Z**. Revisión prevista antes de 2026-12-07; el workflow bloquea al caducar, sin renovación automática. Ampliar IDs o plazo requiere nueva revisión/autorización explícita.
+- **Alcance técnico:** nueve `--ignore-vuln` explícitos en `.github/workflows/ci.yml`, sin ignorar paquetes completos, severidades ni desactivar transitivas. Los IDs/aliases del mismo aviso se tratan conforme a pip-audit. Todo aviso distinto, error de red/resolución o fallo del guard sigue bloqueando. El JSON conserva los avisos ignorados; audit sin flags sigue mostrando los nueve.
+- **Justificación:** FastAPI 0.115.6 impone Starlette <0.42; corregir todos los avisos requiere actualizar el par coordinadamente. python-jose 3.5.0 mantiene confusión DER sin fix y sigue arrastrando ecdsa sin fix previsto. El uso actual de algoritmo explícito/HMAC por defecto no justifica ocultar el riesgo de una configuración distinta. Hay formularios/uploads expuestos: la excepción no afirma falta de impacto.
+- **Seguimiento obligatorio:** evaluar en rama separada `chore/security-framework-jwt` (nombre propuesto, no creada) FastAPI/Starlette compatible con Starlette >=1.3.1 y migración de python-jose a proveedor mantenido o versión corregida. Verificar compatibilidad access/refresh/exp/sub, algoritmos, tenant/auth, forms/uploads, middleware/SSE, suite completa y build. Retirar los nueve flags y el guard de caducidad al obtener auditoría sin excepciones en verde.
+- **Responsabilidad:** revisión técnica a cargo del equipo Core; responsable nominal, tarjeta real y PR de remediación pendientes de registrar, no inventados. Registrar decisión antes de la fecha de revisión. Los controles Render/Neon, rotación, ramas y aceptación operativa siguen pendientes fuera de esta excepción.
+
+Reproducir exactamente el comando del paso `Audit runtime dependencies (blocking)` del workflow, incluyendo sus nueve flags. No usar `|| true`, `continue-on-error`, ni una lista dinámica tomada del reporte. La evidencia pre-commit y prueba negativa están en la sección 10 del cierre operativo.
+
 ## 6. Rollback y recuperación ante un incidente
 
 1. Abrir incidente y registrar hora UTC, alcance, último deploy sano, Core/UI SHA/deploy IDs, esquema y request IDs. Congelar promociones; si hay corrupción, detener escritores y consumidores inmediatamente. Preservar logs sanitizados y snapshot del estado afectado antes de intervenir.
@@ -205,7 +248,7 @@ Configurar fuera del repo el check **Core CI / test** como obligatorio y la cond
 
 ## 7. Trazabilidad: tablero, PR y ciclo de mejora
 
-Usar ID/URL real de historia/tarjeta cuando corresponda; el repo no define un prefijo obligatorio. Para emergencias sin tarjeta previa, abrirla antes de cerrar y enlazar retrospectivamente. No inventar IDs.
+Todo PR Core/UI exige ID/URL real de tarjeta **o** `Mantenimiento interno: <justificación concreta>`; un N/A vacío no permite aprobar. El revisor comprueba el vínculo y criterio de aceptación. El repo no define un prefijo obligatorio ni acredita aceptación en tablero. Para emergencias sin tarjeta previa, abrirla antes de cerrar y enlazar retrospectivamente. No inventar IDs.
 
 - Ramas sugeridas: `feat/<id>-descripcion`, `fix/<id>-descripcion`, `chore/<id>-descripcion`, desde `develop`; hotfix según política acordada. `main` representa promoción estable, no editar historia compartida. Estas son convenciones propuestas, no reglas técnicas ya instaladas.
 - Commits consistentes con historial: `feat(db): ...`, `fix(iot): ...`, `test(api): ...`, `chore(devops): ...`; añadir `Refs <ID-o-URL>` en el cuerpo. Solo usar `Closes #N` para una issue real y cuando corresponda su cierre automático.

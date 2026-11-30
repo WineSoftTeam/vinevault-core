@@ -5,6 +5,11 @@ Run from the repository root: python -m scripts.check_database
 import asyncio
 import json
 from pathlib import Path
+import sys
+
+# Direct execution puts scripts/, not the checkout root, on sys.path.
+if __package__ in (None, ''):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from alembic.config import Config
 from alembic.migration import MigrationContext
@@ -29,6 +34,7 @@ def inspect_schema(connection) -> dict:
     """Revision + required tables/columns, not a complete schema/data audit."""
     metadata = registered_metadata()
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "migrations"))
     expected = sorted(ScriptDirectory.from_config(config).get_heads())
     current = sorted(MigrationContext.configure(connection).get_current_heads())
     inspector = inspect(connection)

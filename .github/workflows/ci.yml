@@ -10,6 +10,47 @@ permissions:
   contents: read
 
 jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Guard sensitive files and credential signatures
+        run: python scripts/security_check.py
+      - name: Enforce temporary audit exception expiry
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timezone, date
+          # Authorized 2026-11-30; remove with the coordinated framework/JWT upgrade.
+          # DEVOPS.md and operational-closeout section 10 record scope and follow-up.
+          if datetime.now(timezone.utc).date() >= date(2026, 12, 14):
+              raise SystemExit("Temporary dependency exception expired; review and remove the nine scoped ignores.")
+          PY
+      - name: Audit runtime dependencies (blocking)
+        run: |
+          mkdir -p test-results
+          python -m pip install pip-audit==2.9.0
+          # Only these nine known IDs are temporarily accepted; all other findings/errors fail.
+          python -m pip_audit -r requirements.txt --format json --output test-results/dependencies.json \
+            --ignore-vuln PYSEC-2026-4298 \
+            --ignore-vuln PYSEC-2026-1325 \
+            --ignore-vuln PYSEC-2026-161 \
+            --ignore-vuln PYSEC-2026-249 \
+            --ignore-vuln PYSEC-2026-248 \
+            --ignore-vuln PYSEC-2026-1942 \
+            --ignore-vuln PYSEC-2026-1941 \
+            --ignore-vuln PYSEC-2026-2281 \
+            --ignore-vuln PYSEC-2026-2280
+      - name: Upload dependency audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-dependency-audit
+          path: test-results/dependencies.json
+          if-no-files-found: warn
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
