@@ -2,6 +2,8 @@
 
 ## Run safely
 
+- DB operations runbook: `DEVOPS.md` covers migration order, protected pg_dump/pg_restore drills, rollback vs data recovery, deploy gates and board/incident evidence. `python -m scripts.check_database` is read-only: revision + required tables/columns, not full constraints/data validation; no app lifespan. CI runs Alembic/check on its disposable DB. Never perform a restore or migration on production without explicit target/backup/approval.
+
 - **Startup mutates data, including in production:** `app/main.py` seeds factory devices, deletes edges outside `EDGE_DEVICE_SEEDS`, resets the two seeded credentials and reactivates those edges. Use disposable databases for startup checks; tests bypass this lifespan.
 - Factory startup uses `device/infrastructure/seeds/factory_inventory.py` and the 50-row manifest: reconciles SN-0001..SN-0050, normalizes names/type/hardware IDs to VINE-A001..VINE-A050 (including 6/7), preserves internal IDs/API keys and assignments. Hardware IDs owned by another serial abort the transaction; no unrelated devices are deleted. One transaction/table write lock serializes seeds. Test with `test_factory_device_seed.py` in temporary schemas, not normal application startup. Firmware/simulators must use the normalized IDs; Kafka delivery/resync is required to refresh Edge.
 - Use Python 3.11 and `python -m pip install -r requirements.txt`. In PowerShell, `.\venv\Scripts\python.exe` can be used without activating the virtualenv.
@@ -24,7 +26,7 @@
 - Safe JSON logs/request correlation: `app/core/observability.py`; never log raw headers, bodies, provider output, SQL parameters or exception text. `X-Request-ID` accepts UUID only. Global errors sanitize validation inputs, map SQLAlchemy to 503 (integrity remains 409), unexpected errors to generic 500. Physical telemetry envelope is [-100,150] C / [0,100] % for present finite metrics, separate from conservation thresholds. See `docs/operations-observability.md`.
 
 - `app/main.py` owns routers, ORM imports, seeds and Kafka/outbox lifecycle; `app/dependencies.py` is the composition root. `device` also owns organizations, spaces, thresholds and alerts. Other contexts use `interfaces/acl.py`/`applications/acl.py` facades; IAM has a flatter router/CRUD layout.
-- All ORM contexts share `app.core.database.Base`. Register new models in context `models/__init__.py` and check imports in both startup and `migrations/env.py`; missing registration can omit tables from metadata.
+- All ORM contexts share `app.core.database.Base`. Register new models in context `models/__init__.py` and check imports in startup, `migrations/env.py` and `scripts/check_database.py`; missing registration can omit tables from metadata.
 - Several concrete device handlers live in `app/device/applications/command_handlers/__init__.py`, not separate leaf files.
 - Creation/onboarding commits organization if needed, FREE/ACTIVE space, OWNER membership and default cellar together. `default_wine_cellar` is returned only by creation. UoWs own the request transaction, which guard reads may already have opened; their repositories use `auto_commit=False`.
 - `authorize_space_request` is attached to user routers in `app/main.py` and resolves indirect cellar/device/body IDs. Authorization comes from `space_members`, never legacy owner fields or IAM superuser status. Keep new tenant routes guarded; role matrix: `docs/space-tenancy.md`.
