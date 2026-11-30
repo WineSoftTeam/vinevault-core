@@ -11,6 +11,14 @@ on:
         description: "Public Netlify URL (optional)"
         required: false
         type: string
+      expected_environment:
+        description: "Expected Core environment (optional)"
+        required: false
+        type: string
+      expected_revision:
+        description: "Expected full Core commit SHA (optional)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -28,6 +36,8 @@ jobs:
         env:
           BACKEND_URL: ${{ inputs.backend_url }}
           FRONTEND_URL: ${{ inputs.frontend_url }}
+          EXPECTED_ENVIRONMENT: ${{ inputs.expected_environment }}
+          EXPECTED_REVISION: ${{ inputs.expected_revision }}
         run: |
           if [[ -n "$FRONTEND_URL" ]]; then
             python scripts/smoke_check.py --backend-url "$BACKEND_URL" --frontend-url "$FRONTEND_URL"

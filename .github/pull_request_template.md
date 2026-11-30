@@ -1,6 +1,7 @@
 ## Historia / tarjeta
 
-- ID o URL real (o justificar N/A):
+- Tarjeta (ID/URL real, obligatorio) o `Mantenimiento interno: <justificación concreta>`:
+- [ ] Referencia cumplimentada; N/A vacío no permite aprobar el PR.
 - Incidente relacionado, si aplica:
 
 ## Cambio y riesgo
@@ -14,6 +15,7 @@
 - [ ] CI / pytest con DB requerida correcto; enlazar run y evidencia sanitizada.
 - [ ] Test de regresión del fallo o justificación de N/A.
 - [ ] Sin secretos, dumps, PII ni payloads reales en código, logs o adjuntos.
+- [ ] Security guard y auditoría de dependencias sin bloqueos; regresiones del cambio incluidas.
 
 ## Base de datos / despliegue
 
